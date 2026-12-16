@@ -11,29 +11,38 @@ export function useEditorState() {
   const originalImageData = ref(null)
   const previewCanvas = ref(null)
 
+  const hasModified = ref(false)
+  const hasExported = ref(false)
+
   const filters = reactive({
     brightness: 0, contrast: 0, saturation: 0,
     exposure: 0, temperature: 0, tint: 0,
     lightness: 0, hue: 0, hslSat: 0, hslLight: 0,
   })
-  const curves = reactive({ preset: 'linear' })
+
+  // 曲线控制点：0~1 归一化坐标
+  const curvePoints = ref([
+    { x: 0, y: 0 },
+    { x: 1, y: 1 },
+  ])
 
   const transform = reactive({ rotate: 0 })
 
   const crop = reactive({
     enabled: false,
     x: 0, y: 0, w: 0, h: 0,
-    ratio: 'free',
   })
 
-  const textOverlay = reactive({
-    content: '', fontSize: 32, color: '#4A3F2A',
-    x: 40, y: 60, visible: false,
-  })
+  // 文字对象数组：坐标用 0~1 归一化
+  const textItems = ref([])
+  let textId = 1
 
+  // 水印：归一化位置用位置枚举，内部渲染时换算
   const watermark = reactive({
-    text: '星图 XingTu', opacity: 0.35,
-    position: 'bottom-right', visible: false,
+    text: '星图 XingTu',
+    opacity: 0.35,
+    position: 'bottom-right',
+    visible: false,
   })
 
   function setCanvasRef(canvas) { previewCanvas.value = canvas }
@@ -46,6 +55,7 @@ export function useEditorState() {
     activeTool.value = 'adjust'
     const img = await loadImage(url)
     await loadImageToState(img)
+    resetEditorData()
     pushHistory('upload')
   }
 
@@ -63,34 +73,71 @@ export function useEditorState() {
     transform.rotate = 0
   }
 
+  function resetEditorData() {
+    filters.brightness = 0; filters.contrast = 0; filters.saturation = 0
+    filters.exposure = 0; filters.temperature = 0; filters.tint = 0
+    filters.lightness = 0; filters.hue = 0; filters.hslSat = 0; filters.hslLight = 0
+    curvePoints.value = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
+    textItems.value = []
+    watermark.visible = false
+    crop.enabled = false
+    hasModified.value = false
+    hasExported.value = false
+  }
+
   async function setImageFromBlob(blob) {
     const url = URL.createObjectURL(blob)
     imageSrc.value = url
     const img = await loadImage(url)
     await loadImageToState(img)
+    hasModified.value = true
+  }
+
+  function addTextItem(content = '星图') {
+    textItems.value.push({
+      id: textId++,
+      content,
+      x: 0.5,
+      y: 0.5,
+      fontSize: 32,
+      color: '#4A3F2A',
+      visible: true,
+    })
+    hasModified.value = true
+  }
+
+  function removeTextItem(id) {
+    textItems.value = textItems.value.filter(t => t.id !== id)
+    hasModified.value = true
+  }
+
+  function markModified() {
+    hasModified.value = true
+    hasExported.value = false
   }
 
   function pushHistory(label) {
     const snapshot = {
       label,
       filters: { ...filters },
-      curves: { ...curves },
+      curvePoints: JSON.parse(JSON.stringify(curvePoints.value)),
       transform: { ...transform },
       crop: { ...crop },
-      textOverlay: { ...textOverlay },
+      textItems: JSON.parse(JSON.stringify(textItems.value)),
       watermark: { ...watermark },
     }
     history.value = history.value.slice(0, historyIndex.value + 1)
     history.value.push(snapshot)
     historyIndex.value = history.value.length - 1
+    markModified()
   }
 
   function applyHistory(snapshot) {
     Object.assign(filters, snapshot.filters)
-    Object.assign(curves, snapshot.curves)
+    curvePoints.value = JSON.parse(JSON.stringify(snapshot.curvePoints))
     Object.assign(transform, snapshot.transform)
     Object.assign(crop, snapshot.crop)
-    Object.assign(textOverlay, snapshot.textOverlay)
+    textItems.value = JSON.parse(JSON.stringify(snapshot.textItems))
     Object.assign(watermark, snapshot.watermark)
   }
 
@@ -98,12 +145,15 @@ export function useEditorState() {
     if (historyIndex.value > 0) {
       historyIndex.value--
       applyHistory(history.value[historyIndex.value])
+      markModified()
     }
   }
+
   function redo() {
     if (historyIndex.value < history.value.length - 1) {
       historyIndex.value++
       applyHistory(history.value[historyIndex.value])
+      markModified()
     }
   }
 
@@ -111,14 +161,14 @@ export function useEditorState() {
     filters.brightness = 0; filters.contrast = 0; filters.saturation = 0
     filters.exposure = 0; filters.temperature = 0; filters.tint = 0
     filters.lightness = 0; filters.hue = 0; filters.hslSat = 0; filters.hslLight = 0
-    curves.preset = 'linear'
+    curvePoints.value = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
     transform.rotate = 0
     pushHistory('reset-filters')
   }
 
   function resetAll() {
     resetFilters()
-    textOverlay.visible = false
+    textItems.value = []
     watermark.visible = false
     crop.enabled = false
     pushHistory('reset-all')
@@ -127,7 +177,12 @@ export function useEditorState() {
   async function exportCurrentBlob(type = 'image/jpeg', quality = 0.92) {
     const canvas = previewCanvas.value
     if (!canvas) return null
-    return new Promise(resolve => canvas.toBlob(resolve, type, quality))
+    return new Promise(resolve => {
+      canvas.toBlob(blob => {
+        hasExported.value = true
+        resolve(blob)
+      }, type, quality)
+    })
   }
 
   function loadImage(src) {
@@ -140,10 +195,13 @@ export function useEditorState() {
   }
 
   return {
-    imageSrc, activeTool, filters, curves, transform, crop, textOverlay, watermark,
+    imageSrc, activeTool, filters, curvePoints, transform, crop,
+    textItems, watermark,
     originalImageData, originalBitmap, previewCanvas,
+    hasModified, hasExported,
     history, historyIndex,
-    setCanvasRef, setImage, setImageFromBlob, pushHistory, undo, redo,
-    resetFilters, resetAll, exportCurrentBlob,
+    setCanvasRef, setImage, setImageFromBlob, addTextItem, removeTextItem,
+    pushHistory, undo, redo, resetFilters, resetAll, exportCurrentBlob,
+    markModified,
   }
 }

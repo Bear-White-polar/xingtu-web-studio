@@ -33,25 +33,28 @@ export function hslToRgb(h, s, l) {
   return [(r + m) * 255, (g + m) * 255, (b + m) * 255]
 }
 
-// 生成曲线 LUT
-export function buildCurveLUT(preset) {
+// 由归一化控制点生成 256 LUT（分段线性插值）
+export function buildCurveLUTFromPoints(points) {
+  const sorted = [...points].sort((a, b) => a.x - b.x)
   const lut = new Uint8Array(256)
   for (let i = 0; i < 256; i++) {
-    let y = i
     const x = i / 255
-    if (preset === 'bright') y = 255 * Math.pow(x, 0.8)
-    else if (preset === 'dark') y = 255 * Math.pow(x, 1.25)
-    else if (preset === 's') {
-      // S 型曲线
-      y = 255 * (0.5 + 0.5 * Math.sin(Math.PI * (x - 0.5)))
-    } else if (preset === 'invert') y = 255 - i
-    lut[i] = Math.max(0, Math.min(255, Math.round(y)))
+    let y = x
+    for (let j = 0; j < sorted.length - 1; j++) {
+      const p0 = sorted[j], p1 = sorted[j + 1]
+      if (x >= p0.x && x <= p1.x) {
+        const t = p1.x === p0.x ? 0 : (x - p0.x) / (p1.x - p0.x)
+        y = p0.y + (p1.y - p0.y) * t
+        break
+      }
+    }
+    lut[i] = Math.max(0, Math.min(255, Math.round(y * 255)))
   }
   return lut
 }
 
 // 核心像素滤镜
-export function applyPixelFilters(imageData, params, curvePreset = 'linear') {
+export function applyPixelFilters(imageData, params, curvePoints = null) {
   const data = imageData.data
   const {
     brightness = 0,
@@ -73,7 +76,9 @@ export function applyPixelFilters(imageData, params, curvePreset = 'linear') {
   const tempFactor = temperature / 100
   const tintFactor = tint / 100
   const lightFactor = lightness / 100
-  const lut = curvePreset === 'linear' ? null : buildCurveLUT(curvePreset)
+  const lut = curvePoints && curvePoints.length >= 2
+  ? buildCurveLUTFromPoints(curvePoints)
+  : null
 
   for (let i = 0; i < data.length; i += 4) {
     let r = data[i], g = data[i + 1], b = data[i + 2]

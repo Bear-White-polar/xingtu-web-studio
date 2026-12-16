@@ -12,7 +12,6 @@
       <div class="canvas-holder">
         <canvas ref="canvasRef" class="preview-canvas"
                 @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" />
-        <!-- 裁剪框 -->
         <div v-if="activeTool === 'crop' && crop.enabled"
              class="crop-box" :style="cropBoxStyle"
              @pointerdown.stop="onCropDown('move', $event)">
@@ -32,10 +31,10 @@ const props = defineProps({
   originalImageData: Object,
   originalBitmap: Object,
   filters: Object,
-  curves: Object,
+  curvePoints: Array,
   transform: Object,
   crop: Object,
-  textOverlay: Object,
+  textItems: Array,
   watermark: Object,
   activeTool: String,
 })
@@ -67,43 +66,52 @@ function onDrop(e) {
   if (file && file.type.startsWith('image/')) emit('file-select', file)
 }
 
-// 拖拽文字
-let draggingText = false
+// 文字拖动：归一化坐标
+let draggingItem = null
 let dragOffset = { x: 0, y: 0 }
 
 function onPointerDown(e) {
   const canvas = canvasRef.value
-  if (!canvas || !props.textOverlay?.visible) return
+  if (!canvas) return
   const rect = canvas.getBoundingClientRect()
   const scaleX = canvas.width / rect.width
   const scaleY = canvas.height / rect.height
   const px = (e.clientX - rect.left) * scaleX
   const py = (e.clientY - rect.top) * scaleY
-  const ctx = canvas.getContext('2d')
-  ctx.font = `${props.textOverlay.fontSize}px "Microsoft YaHei"`
-  const w = ctx.measureText(props.textOverlay.content).width
-  const h = props.textOverlay.fontSize
-  if (px >= props.textOverlay.x && px <= props.textOverlay.x + w &&
-      py >= props.textOverlay.y - h && py <= props.textOverlay.y + 8) {
-    draggingText = true
-    dragOffset = { x: px - props.textOverlay.x, y: py - props.textOverlay.y }
-    canvas.setPointerCapture(e.pointerId)
+
+  const items = [...(props.textItems || [])].reverse()
+  for (const item of items) {
+    if (!item.visible) continue
+    const ctx = canvas.getContext('2d')
+    ctx.font = `${item.fontSize}px "Microsoft YaHei"`
+    const w = ctx.measureText(item.content).width
+    const h = item.fontSize
+    const ix = item.x * canvas.width
+    const iy = item.y * canvas.height
+    if (px >= ix && px <= ix + w && py >= iy && py <= iy + h) {
+      draggingItem = item
+      dragOffset = { x: px - ix, y: py - iy }
+      canvas.setPointerCapture(e.pointerId)
+      break
+    }
   }
 }
+
 function onPointerMove(e) {
-  if (!draggingText) return
+  if (!draggingItem) return
   const canvas = canvasRef.value
   const rect = canvas.getBoundingClientRect()
   const scaleX = canvas.width / rect.width
   const scaleY = canvas.height / rect.height
   const px = (e.clientX - rect.left) * scaleX
   const py = (e.clientY - rect.top) * scaleY
-  props.textOverlay.x = Math.max(0, px - dragOffset.x)
-  props.textOverlay.y = Math.max(0, py - dragOffset.y)
+  draggingItem.x = Math.max(0, Math.min(1, (px - dragOffset.x) / canvas.width))
+  draggingItem.y = Math.max(0, Math.min(1, (py - dragOffset.y) / canvas.height))
 }
-function onPointerUp(e) {
-  if (draggingText) {
-    draggingText = false
+
+function onPointerUp() {
+  if (draggingItem) {
+    draggingItem = null
     emit('push-history', 'move-text')
   }
 }
@@ -158,9 +166,9 @@ function render() {
   const srcData = props.originalImageData
   if (!canvas || !srcData) return
 
-  // 1. 像素滤镜处理
+  // 1. 像素滤镜
   const work = new ImageData(new Uint8ClampedArray(srcData.data), srcData.width, srcData.height)
-  applyPixelFilters(work, props.filters, props.curves?.preset || 'linear')
+  applyPixelFilters(work, props.filters, props.curvePoints)
   const off1 = document.createElement('canvas')
   off1.width = srcData.width; off1.height = srcData.height
   off1.getContext('2d').putImageData(work, 0, 0)
@@ -193,23 +201,27 @@ function render() {
     finalCanvas = offC
   }
 
-  // 4. 输出到预览 canvas
   canvas.width = finalCanvas.width
   canvas.height = finalCanvas.height
   const ctx = canvas.getContext('2d')
   ctx.drawImage(finalCanvas, 0, 0)
 
-  // 5. 文字
-  if (props.textOverlay?.visible && props.textOverlay.content) {
+  // 4. 文字（每次只画一次，归一化坐标）
+  if (props.textItems?.length) {
     ctx.save()
-    ctx.font = `${props.textOverlay.fontSize}px "Microsoft YaHei"`
-    ctx.fillStyle = props.textOverlay.color
     ctx.textBaseline = 'top'
-    ctx.fillText(props.textOverlay.content, props.textOverlay.x, props.textOverlay.y)
+    props.textItems.forEach(item => {
+      if (!item.visible || !item.content) return
+      ctx.font = `${item.fontSize}px "Microsoft YaHei"`
+      ctx.fillStyle = item.color
+      const x = item.x * canvas.width
+      const y = item.y * canvas.height
+      ctx.fillText(item.content, x, y)
+    })
     ctx.restore()
   }
 
-  // 6. 水印
+  // 5. 水印
   if (props.watermark?.visible && props.watermark.text) {
     ctx.save()
     ctx.globalAlpha = props.watermark.opacity
@@ -231,11 +243,10 @@ watch(
     props.filters?.brightness, props.filters?.contrast, props.filters?.saturation,
     props.filters?.exposure, props.filters?.temperature, props.filters?.tint,
     props.filters?.lightness, props.filters?.hue, props.filters?.hslSat, props.filters?.hslLight,
-    props.curves?.preset, props.transform?.rotate,
+    props.curvePoints, props.transform?.rotate,
     props.crop?.x, props.crop?.y, props.crop?.w, props.crop?.h, props.crop?.enabled,
-    props.textOverlay?.content, props.textOverlay?.fontSize, props.textOverlay?.color,
-    props.textOverlay?.x, props.textOverlay?.y, props.textOverlay?.visible,
-    props.watermark?.text, props.watermark?.opacity, props.watermark?.position, props.watermark?.visible,
+    props.textItems, props.watermark?.text, props.watermark?.opacity,
+    props.watermark?.position, props.watermark?.visible,
   ],
   () => nextTick(render),
   { deep: true }

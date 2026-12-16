@@ -4,12 +4,18 @@
       <div class="brand">
         <span class="brand-star">★</span>
         <span class="brand-name">星图 XingTu</span>
+        <span v-if="hasModified && !hasExported" class="unsaved-dot" title="有未导出的修改" />
       </div>
+
       <div class="top-actions">
+        <input ref="topFileInput" type="file" accept="image/*" class="hidden-input" @change="onTopFileChange" />
+        <button class="btn-ghost" @click="onImportClick">导入新图</button>
+        <button class="btn-ghost" @click="onRestore">还原原图</button>
         <button class="btn-ghost" @click="undo">撤销</button>
         <button class="btn-ghost" @click="redo">重做</button>
-        <button class="btn-ghost" @click="resetAll">重置</button>
-        <button class="btn-primary" @click="onExport">导出图片</button>
+        <button class="btn-primary" @click="onExport">
+          {{ hasExported ? '再次导出' : '导出图片' }}
+        </button>
       </div>
     </header>
 
@@ -19,10 +25,10 @@
         :original-image-data="originalImageData"
         :original-bitmap="originalBitmap"
         :filters="filters"
-        :curves="curves"
+        :curve-points="curvePoints"
         :transform="transform"
         :crop="crop"
-        :text-overlay="textOverlay"
+        :text-items="textItems"
         :watermark="watermark"
         :active-tool="activeTool"
         @file-select="setImage"
@@ -32,22 +38,25 @@
       <PropertyPanel
         :active-tool="activeTool"
         :filters="filters"
-        :curves="curves"
+        :curve-points="curvePoints"
         :transform="transform"
         :crop="crop"
-        :text-overlay="textOverlay"
+        :text-items="textItems"
         :watermark="watermark"
         @reset-filters="resetFilters"
         @push-history="pushHistory"
         @apply-crop="applyCrop"
         @run-advanced="runAdvanced"
+        @update-curve-points="curvePoints = $event"
+        @add-text="addTextItem()"
+        @remove-text="removeTextItem"
       />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import ToolSidebar from './components/ToolSidebar.vue'
 import CanvasStage from './components/CanvasStage.vue'
 import PropertyPanel from './components/PropertyPanel.vue'
@@ -55,16 +64,34 @@ import { useEditorState } from './composables/useEditorState'
 import { callDehaze, callBeauty, callEqualize, callSharpen, callSmooth } from './api/imageApi'
 
 const loading = ref(false)
+const topFileInput = ref(null)
 
 const {
-  activeTool, filters, curves, transform, crop, textOverlay, watermark,
-  originalImageData, originalBitmap,
-  setCanvasRef, setImage, setImageFromBlob, pushHistory, undo, redo,
-  resetFilters, resetAll, exportCurrentBlob,
+  activeTool, filters, curvePoints, transform, crop, textItems, watermark,
+  originalImageData, originalBitmap, hasModified, hasExported,
+  setCanvasRef, setImage, setImageFromBlob, addTextItem, removeTextItem,
+  pushHistory, undo, redo, resetFilters, resetAll, exportCurrentBlob,
 } = useEditorState()
 
+function onImportClick() {
+  if (hasModified.value && !hasExported.value) {
+    if (!confirm('当前有未导出的修改，确定要导入新图片并丢弃当前修改吗？')) return
+  }
+  topFileInput.value.click()
+}
+
+function onTopFileChange(e) {
+  const file = e.target.files?.[0]
+  if (file) setImage(file)
+  e.target.value = ''
+}
+
+function onRestore() {
+  if (!confirm('确定要还原到刚上传时的原图状态吗？')) return
+  resetAll()
+}
+
 function applyCrop() {
-  // 以当前预览 canvas 结果为新原图
   const canvas = document.querySelector('.preview-canvas')
   if (!canvas) return
   const off = document.createElement('canvas')
@@ -106,6 +133,15 @@ async function onExport() {
   a.download = 'xingtu-export.jpg'
   a.click()
 }
+
+function beforeUnloadHandler(e) {
+  if (hasModified.value && !hasExported.value) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
+}
+onMounted(() => window.addEventListener('beforeunload', beforeUnloadHandler))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnloadHandler))
 </script>
 
 <style scoped>
@@ -113,8 +149,10 @@ async function onExport() {
 .top-bar { height: 56px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; background: var(--bg-panel); border-bottom: 1px solid var(--border-color); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; }
 .brand-star { color: var(--star-yellow); font-size: 22px; }
-.top-actions { display: flex; gap: 12px; }
-.btn-ghost { padding: 6px 14px; border-radius: var(--radius-sm); color: var(--text-muted); }
+.unsaved-dot { width: 8px; height: 8px; border-radius: 50%; background: #FF8A00; display: inline-block; margin-left: 6px; }
+.top-actions { display: flex; gap: 10px; align-items: center; }
+.btn-ghost { padding: 6px 12px; border-radius: var(--radius-sm); color: var(--text-muted); }
 .btn-primary { padding: 6px 16px; border-radius: var(--radius-sm); background: var(--star-yellow); color: var(--text-main); font-weight: 600; box-shadow: var(--shadow-soft); }
+.hidden-input { display: none; }
 .workspace { flex: 1; display: flex; min-height: 0; }
 </style>

@@ -45,9 +45,11 @@ const canvasRef = ref(null)
 const corners = ['nw', 'ne', 'sw', 'se']
 
 const cropBoxStyle = computed(() => {
-  if (!canvasRef.value || !props.crop) return {}
-  const scaleX = canvasRef.value.clientWidth / canvasRef.value.width
-  const scaleY = canvasRef.value.clientHeight / canvasRef.value.height
+  const canvas = canvasRef.value
+  if (!canvas || !props.crop) return {}
+  const rect = canvas.getBoundingClientRect()
+  const scaleX = rect.width / canvas.width
+  const scaleY = rect.height / canvas.height
   return {
     left: `${props.crop.x * scaleX}px`,
     top: `${props.crop.y * scaleY}px`,
@@ -238,6 +240,22 @@ function render() {
 }
 
 watch(
+  () => [props.transform?.rotate, props.originalImageData],
+  () => {
+    nextTick(() => {
+      const canvas = canvasRef.value
+      if (canvas && props.crop && !props.crop.enabled) {
+        props.crop.x = 0
+        props.crop.y = 0
+        props.crop.w = canvas.width
+        props.crop.h = canvas.height
+      }
+    })
+  },
+  { immediate: true }
+)
+
+watch(
   () => [
     props.originalImageData,
     props.filters?.brightness, props.filters?.contrast, props.filters?.saturation,
@@ -256,6 +274,56 @@ onMounted(() => {
   if (canvasRef.value) emit('canvas-ready', canvasRef.value)
   render()
 })
+
+// 生成当前滤镜+旋转+裁剪后的纯图像数据（不含文字、水印）
+function getCroppedImageData() {
+  const srcData = props.originalImageData
+  if (!srcData) return null
+
+  const work = new ImageData(new Uint8ClampedArray(srcData.data), srcData.width, srcData.height)
+  applyPixelFilters(work, props.filters, props.curvePoints)
+
+  const off1 = document.createElement('canvas')
+  off1.width = srcData.width
+  off1.height = srcData.height
+  off1.getContext('2d').putImageData(work, 0, 0)
+
+  const angle = props.transform?.rotate || 0
+  let rotated = off1
+  if (angle % 360 !== 0) {
+    const rad = (angle * Math.PI) / 180
+    const c = Math.abs(Math.cos(rad))
+    const s = Math.abs(Math.sin(rad))
+    const rw = Math.round(srcData.width * c + srcData.height * s)
+    const rh = Math.round(srcData.width * s + srcData.height * c)
+    const offR = document.createElement('canvas')
+    offR.width = rw
+    offR.height = rh
+    const rctx = offR.getContext('2d')
+    rctx.translate(rw / 2, rh / 2)
+    rctx.rotate(rad)
+    rctx.drawImage(off1, -srcData.width / 2, -srcData.height / 2)
+    rotated = offR
+  }
+
+  const crop = props.crop
+  let result = rotated
+  if (crop?.enabled) {
+    const offC = document.createElement('canvas')
+    offC.width = Math.max(1, Math.round(crop.w))
+    offC.height = Math.max(1, Math.round(crop.h))
+    offC.getContext('2d').drawImage(
+      rotated,
+      crop.x, crop.y, crop.w, crop.h,
+      0, 0, crop.w, crop.h
+    )
+    result = offC
+  }
+
+  return result.getContext('2d').getImageData(0, 0, result.width, result.height)
+}
+
+defineExpose({ getCroppedImageData })
 </script>
 
 <style scoped>

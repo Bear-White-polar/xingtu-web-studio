@@ -21,7 +21,7 @@
 
     <!-- 裁剪/旋转 -->
     <template v-else-if="activeTool === 'crop'">
-      <button class="btn-reset" @click="crop.enabled = !crop.enabled">
+     <button class="btn-reset" @click="$emit('toggle-crop')">
         {{ crop.enabled ? '取消裁剪框' : '启用裁剪框' }}
       </button>
       <div class="slider-row">
@@ -100,7 +100,7 @@ defineProps({
 })
 defineEmits([
   'reset-filters', 'push-history', 'run-advanced', 'apply-crop',
-  'update-curve-points', 'add-text', 'remove-text',
+  'toggle-crop', 'update-curve-points', 'add-text', 'remove-text',
 ])
 
 const titleMap = {

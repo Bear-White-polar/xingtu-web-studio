@@ -22,6 +22,7 @@
     <div class="workspace">
       <ToolSidebar :active-tool="activeTool" @select="activeTool = $event" />
       <CanvasStage
+        ref="canvasStageRef"
         :original-image-data="originalImageData"
         :original-bitmap="originalBitmap"
         :filters="filters"
@@ -46,6 +47,7 @@
         @reset-filters="resetFilters"
         @push-history="pushHistory"
         @apply-crop="applyCrop"
+        @toggle-crop="toggleCrop"
         @run-advanced="runAdvanced"
         @update-curve-points="curvePoints = $event"
         @add-text="addTextItem()"
@@ -65,11 +67,13 @@ import { callDehaze, callBeauty, callEqualize, callSharpen, callSmooth } from '.
 
 const loading = ref(false)
 const topFileInput = ref(null)
+const canvasStageRef = ref(null)
 
 const {
   activeTool, filters, curvePoints, transform, crop, textItems, watermark,
   originalImageData, originalBitmap, hasModified, hasExported,
-  setCanvasRef, setImage, setImageFromBlob, addTextItem, removeTextItem,
+  setCanvasRef, setImage, setImageFromBlob, applyCroppedData,
+  addTextItem, removeTextItem,
   pushHistory, undo, redo, resetFilters, resetAll, exportCurrentBlob,
 } = useEditorState()
 
@@ -92,17 +96,24 @@ function onRestore() {
 }
 
 function applyCrop() {
-  const canvas = document.querySelector('.preview-canvas')
-  if (!canvas) return
-  const off = document.createElement('canvas')
-  off.width = canvas.width; off.height = canvas.height
-  off.getContext('2d').drawImage(canvas, 0, 0)
-  const newData = off.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
-  originalImageData.value = newData
-  originalBitmap.value = off
-  crop.enabled = false
-  crop.x = 0; crop.y = 0; crop.w = canvas.width; crop.h = canvas.height
+  const data = canvasStageRef.value?.getCroppedImageData()
+  if (!data) return
+  applyCroppedData(data)
   pushHistory('apply-crop')
+}
+
+function toggleCrop() {
+  if (!crop.enabled) {
+    const data = canvasStageRef.value?.getCroppedImageData()
+    // 如果还没有裁剪框尺寸，先同步为当前画布尺寸
+    if (data) {
+      crop.x = 0
+      crop.y = 0
+      crop.w = data.width
+      crop.h = data.height
+    }
+  }
+  crop.enabled = !crop.enabled
 }
 
 async function runAdvanced(type) {
@@ -125,13 +136,30 @@ async function runAdvanced(type) {
   }
 }
 
+// async function onExport() {
+//   const blob = await exportCurrentBlob()
+//   if (!blob) return
+//   const a = document.createElement('a')
+//   a.href = URL.createObjectURL(blob)
+//   a.download = 'xingtu-export.jpg'
+//   a.click()
+// }
 async function onExport() {
-  const blob = await exportCurrentBlob()
-  if (!blob) return
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = 'xingtu-export.jpg'
-  a.click()
+  const canvas = document.querySelector('.preview-canvas')
+  if (!canvas) {
+    alert('没有可导出的图片')
+    return
+  }
+  canvas.toBlob(blob => {
+    if (!blob) {
+      alert('导出失败')
+      return
+    }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = 'xingtu-export.jpg'
+    a.click()
+  }, 'image/jpeg', 0.92)
 }
 
 function beforeUnloadHandler(e) {

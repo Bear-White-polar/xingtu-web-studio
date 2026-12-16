@@ -194,13 +194,46 @@ export function useEditorState() {
     })
   }
 
+  function applyCroppedData(newImageData) {
+    originalImageData.value = newImageData
+
+    const off = document.createElement('canvas')
+    off.width = newImageData.width
+    off.height = newImageData.height
+    off.getContext('2d').putImageData(newImageData, 0, 0)
+    originalBitmap.value = off
+
+    // 裁剪/旋转后的像素已烘进新原图，重置变换与调色参数，防止重复叠加
+    filters.brightness = 0
+    filters.contrast = 0
+    filters.saturation = 0
+    filters.exposure = 0
+    filters.temperature = 0
+    filters.tint = 0
+    filters.lightness = 0
+    filters.hue = 0
+    filters.hslSat = 0
+    filters.hslLight = 0
+    curvePoints.value = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
+
+    transform.rotate = 0
+    crop.enabled = false
+    crop.x = 0
+    crop.y = 0
+    crop.w = newImageData.width
+    crop.h = newImageData.height
+
+    markModified()
+  }
+
   return {
     imageSrc, activeTool, filters, curvePoints, transform, crop,
     textItems, watermark,
     originalImageData, originalBitmap, previewCanvas,
     hasModified, hasExported,
     history, historyIndex,
-    setCanvasRef, setImage, setImageFromBlob, addTextItem, removeTextItem,
+    setCanvasRef, setImage, setImageFromBlob, applyCroppedData,
+    addTextItem, removeTextItem,
     pushHistory, undo, redo, resetFilters, resetAll, exportCurrentBlob,
     markModified,
   }

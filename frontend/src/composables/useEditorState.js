@@ -1,0 +1,240 @@
+import { reactive, ref } from 'vue'
+
+export function useEditorState() {
+  const imageSrc = ref('')
+  const activeTool = ref('upload')
+  const history = ref([])
+  const historyIndex = ref(-1)
+
+  const originalFile = ref(null)
+  const originalBitmap = ref(null)
+  const originalImageData = ref(null)
+  const previewCanvas = ref(null)
+
+  const hasModified = ref(false)
+  const hasExported = ref(false)
+
+  const filters = reactive({
+    brightness: 0, contrast: 0, saturation: 0,
+    exposure: 0, temperature: 0, tint: 0,
+    lightness: 0, hue: 0, hslSat: 0, hslLight: 0,
+  })
+
+  // 曲线控制点：0~1 归一化坐标
+  const curvePoints = ref([
+    { x: 0, y: 0 },
+    { x: 1, y: 1 },
+  ])
+
+  const transform = reactive({ rotate: 0 })
+
+  const crop = reactive({
+    enabled: false,
+    x: 0, y: 0, w: 0, h: 0,
+  })
+
+  // 文字对象数组：坐标用 0~1 归一化
+  const textItems = ref([])
+  let textId = 1
+
+  // 水印：归一化位置用位置枚举，内部渲染时换算
+  const watermark = reactive({
+    text: '星图 XingTu',
+    opacity: 0.35,
+    position: 'bottom-right',
+    visible: false,
+  })
+
+  function setCanvasRef(canvas) { previewCanvas.value = canvas }
+
+  async function setImage(file) {
+    if (!file) return
+    originalFile.value = file
+    const url = URL.createObjectURL(file)
+    imageSrc.value = url
+    activeTool.value = 'adjust'
+    const img = await loadImage(url)
+    await loadImageToState(img)
+    resetEditorData()
+    pushHistory('upload')
+  }
+
+  async function loadImageToState(img) {
+    const maxSide = 1200
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
+    const w = Math.round(img.width * scale)
+    const h = Math.round(img.height * scale)
+    const off = document.createElement('canvas')
+    off.width = w; off.height = h
+    off.getContext('2d').drawImage(img, 0, 0, w, h)
+    originalImageData.value = off.getContext('2d').getImageData(0, 0, w, h)
+    originalBitmap.value = off
+    crop.x = 0; crop.y = 0; crop.w = w; crop.h = h; crop.enabled = false
+    transform.rotate = 0
+  }
+
+  function resetEditorData() {
+    filters.brightness = 0; filters.contrast = 0; filters.saturation = 0
+    filters.exposure = 0; filters.temperature = 0; filters.tint = 0
+    filters.lightness = 0; filters.hue = 0; filters.hslSat = 0; filters.hslLight = 0
+    curvePoints.value = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
+    textItems.value = []
+    watermark.visible = false
+    crop.enabled = false
+    hasModified.value = false
+    hasExported.value = false
+  }
+
+  async function setImageFromBlob(blob) {
+    const url = URL.createObjectURL(blob)
+    imageSrc.value = url
+    const img = await loadImage(url)
+    await loadImageToState(img)
+    hasModified.value = true
+  }
+
+  function addTextItem(content = '星图') {
+    textItems.value.push({
+      id: textId++,
+      content,
+      x: 0.5,
+      y: 0.5,
+      fontSize: 32,
+      color: '#4A3F2A',
+      visible: true,
+    })
+    hasModified.value = true
+  }
+
+  function removeTextItem(id) {
+    textItems.value = textItems.value.filter(t => t.id !== id)
+    hasModified.value = true
+  }
+
+  function markModified() {
+    hasModified.value = true
+    hasExported.value = false
+  }
+
+  function pushHistory(label) {
+    const snapshot = {
+      label,
+      filters: { ...filters },
+      curvePoints: JSON.parse(JSON.stringify(curvePoints.value)),
+      transform: { ...transform },
+      crop: { ...crop },
+      textItems: JSON.parse(JSON.stringify(textItems.value)),
+      watermark: { ...watermark },
+    }
+    history.value = history.value.slice(0, historyIndex.value + 1)
+    history.value.push(snapshot)
+    historyIndex.value = history.value.length - 1
+    markModified()
+  }
+
+  function applyHistory(snapshot) {
+    Object.assign(filters, snapshot.filters)
+    curvePoints.value = JSON.parse(JSON.stringify(snapshot.curvePoints))
+    Object.assign(transform, snapshot.transform)
+    Object.assign(crop, snapshot.crop)
+    textItems.value = JSON.parse(JSON.stringify(snapshot.textItems))
+    Object.assign(watermark, snapshot.watermark)
+  }
+
+  function undo() {
+    if (historyIndex.value > 0) {
+      historyIndex.value--
+      applyHistory(history.value[historyIndex.value])
+      markModified()
+    }
+  }
+
+  function redo() {
+    if (historyIndex.value < history.value.length - 1) {
+      historyIndex.value++
+      applyHistory(history.value[historyIndex.value])
+      markModified()
+    }
+  }
+
+  function resetFilters() {
+    filters.brightness = 0; filters.contrast = 0; filters.saturation = 0
+    filters.exposure = 0; filters.temperature = 0; filters.tint = 0
+    filters.lightness = 0; filters.hue = 0; filters.hslSat = 0; filters.hslLight = 0
+    curvePoints.value = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
+    transform.rotate = 0
+    pushHistory('reset-filters')
+  }
+
+  function resetAll() {
+    resetFilters()
+    textItems.value = []
+    watermark.visible = false
+    crop.enabled = false
+    pushHistory('reset-all')
+  }
+
+  async function exportCurrentBlob(type = 'image/jpeg', quality = 0.92) {
+    const canvas = previewCanvas.value
+    if (!canvas) return null
+    return new Promise(resolve => {
+      canvas.toBlob(blob => {
+        hasExported.value = true
+        resolve(blob)
+      }, type, quality)
+    })
+  }
+
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = reject
+      img.src = src
+    })
+  }
+
+  function applyCroppedData(newImageData) {
+    originalImageData.value = newImageData
+
+    const off = document.createElement('canvas')
+    off.width = newImageData.width
+    off.height = newImageData.height
+    off.getContext('2d').putImageData(newImageData, 0, 0)
+    originalBitmap.value = off
+
+    // 裁剪/旋转后的像素已烘进新原图，重置变换与调色参数，防止重复叠加
+    filters.brightness = 0
+    filters.contrast = 0
+    filters.saturation = 0
+    filters.exposure = 0
+    filters.temperature = 0
+    filters.tint = 0
+    filters.lightness = 0
+    filters.hue = 0
+    filters.hslSat = 0
+    filters.hslLight = 0
+    curvePoints.value = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
+
+    transform.rotate = 0
+    crop.enabled = false
+    crop.x = 0
+    crop.y = 0
+    crop.w = newImageData.width
+    crop.h = newImageData.height
+
+    markModified()
+  }
+
+  return {
+    imageSrc, activeTool, filters, curvePoints, transform, crop,
+    textItems, watermark,
+    originalImageData, originalBitmap, previewCanvas,
+    hasModified, hasExported,
+    history, historyIndex,
+    setCanvasRef, setImage, setImageFromBlob, applyCroppedData,
+    addTextItem, removeTextItem,
+    pushHistory, undo, redo, resetFilters, resetAll, exportCurrentBlob,
+    markModified,
+  }
+}

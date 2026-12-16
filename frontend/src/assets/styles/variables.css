@@ -1,0 +1,14 @@
+:root {
+  --bg-main: #FFF9E6;
+  --bg-panel: #FFFDF5;
+  --bg-canvas: #F7F1DE;
+  --star-yellow: #FFC93C;
+  --star-yellow-soft: #FFE58F;
+  --text-main: #4A3F2A;
+  --text-muted: #8C7B5A;
+  --border-color: #F0E2B6;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+  --shadow-soft: 0 4px 16px rgba(255, 201, 60, 0.12);
+  --font-sans: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+}

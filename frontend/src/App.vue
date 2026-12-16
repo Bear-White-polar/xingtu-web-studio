@@ -19,22 +19,27 @@
         :original-image-data="originalImageData"
         :original-bitmap="originalBitmap"
         :filters="filters"
+        :curves="curves"
         :transform="transform"
+        :crop="crop"
         :text-overlay="textOverlay"
         :watermark="watermark"
+        :active-tool="activeTool"
         @file-select="setImage"
         @canvas-ready="setCanvasRef"
         @push-history="pushHistory"
       />
-
       <PropertyPanel
         :active-tool="activeTool"
         :filters="filters"
+        :curves="curves"
         :transform="transform"
+        :crop="crop"
         :text-overlay="textOverlay"
         :watermark="watermark"
         @reset-filters="resetFilters"
         @push-history="pushHistory"
+        @apply-crop="applyCrop"
         @run-advanced="runAdvanced"
       />
     </div>
@@ -52,11 +57,26 @@ import { callDehaze, callBeauty, callEqualize, callSharpen, callSmooth } from '.
 const loading = ref(false)
 
 const {
-  activeTool, filters, transform, textOverlay, watermark,
+  activeTool, filters, curves, transform, crop, textOverlay, watermark,
   originalImageData, originalBitmap,
-  setCanvasRef, setImage, pushHistory, undo, redo,
+  setCanvasRef, setImage, setImageFromBlob, pushHistory, undo, redo,
   resetFilters, resetAll, exportCurrentBlob,
 } = useEditorState()
+
+function applyCrop() {
+  // 以当前预览 canvas 结果为新原图
+  const canvas = document.querySelector('.preview-canvas')
+  if (!canvas) return
+  const off = document.createElement('canvas')
+  off.width = canvas.width; off.height = canvas.height
+  off.getContext('2d').drawImage(canvas, 0, 0)
+  const newData = off.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+  originalImageData.value = newData
+  originalBitmap.value = off
+  crop.enabled = false
+  crop.x = 0; crop.y = 0; crop.w = canvas.width; crop.h = canvas.height
+  pushHistory('apply-crop')
+}
 
 async function runAdvanced(type) {
   const blob = await exportCurrentBlob()
@@ -69,23 +89,13 @@ async function runAdvanced(type) {
     else if (type === 'equalize') outBlob = await callEqualize(blob)
     else if (type === 'sharpen') outBlob = await callSharpen(blob)
     else if (type === 'smooth') outBlob = await callSmooth(blob)
-    // 把后端返回的图重新加载为新的原图
-    const url = URL.createObjectURL(outBlob)
-    await setImageFromUrl(url)
+    await setImageFromBlob(outBlob)
     pushHistory(type)
   } catch (e) {
     alert('处理失败：' + e.message)
   } finally {
     loading.value = false
   }
-}
-
-async function setImageFromUrl(url) {
-  // 这里可以复用 useEditorState 里 setImage 的逻辑，先简单 reloa
-  const img = new Image()
-  img.src = url
-  await img.decode()
-  // 暂略：实际可把 img 画进离屏 canvas 更新 originalImageData
 }
 
 async function onExport() {

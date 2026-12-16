@@ -139,10 +139,10 @@ async def add_watermark(
     opacity: int = Form(100, ge=0, le=255, description="透明度（0~255）"),
     position: str = Form(
         "bottom-right",
-        description="水印位置：bottom-right / bottom-left / top-right / top-left",
+        description="水印位置：bottom-right / bottom-left / top-right / top-left / center",
     ),
 ):
-    valid_positions = {"bottom-right", "bottom-left", "top-right", "top-left"}
+    valid_positions = {"bottom-right", "bottom-left", "top-right", "top-left", "center"}
     if position not in valid_positions:
         raise HTTPException(
             status_code=400,
@@ -170,6 +170,7 @@ async def add_watermark(
         "top-right": (base_img.width - text_w - margin, margin),
         "bottom-left": (margin, base_img.height - text_h - margin),
         "bottom-right": (base_img.width - text_w - margin, base_img.height - text_h - margin),
+        "center": ((base_img.width - text_w) // 2 - bbox[0], (base_img.height - text_h) // 2 - bbox[1]),
     }
     x, y = pos_map[position]
 
@@ -182,3 +183,4 @@ async def add_watermark(
     combined.save(out_buf, format="JPEG", quality=95)
 
     return Response(content=out_buf.getvalue(), media_type="image/jpeg")
+

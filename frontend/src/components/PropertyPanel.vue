@@ -58,29 +58,6 @@
       <div v-if="!textItems.length" class="hint">点击“添加文字”，再在画布上拖动定位</div>
     </template>
 
-    <!-- 水印 -->
-    <template v-else-if="activeTool === 'watermark'">
-      <input class="text-input" v-model="watermark.text" placeholder="水印文字" />
-
-      <div class="slider-row">
-        <label>透明度</label>
-        <input type="range" min="0" max="255" step="5" v-model.number="watermark.opacity" />
-        <span class="value">{{ watermark.opacity }}</span>
-      </div>
-
-      <select v-model="watermark.position" class="text-input">
-        <option value="bottom-right">右下角</option>
-        <option value="bottom-left">左下角</option>
-        <option value="top-right">右上角</option>
-        <option value="top-left">左上角</option>
-        <option value="center">居中</option>
-      </select>
-
-      <button class="btn-reset" @click="$emit('run-advanced', 'watermark')">
-        应用水印
-      </button>
-    </template>
-
     <!-- 高级 -->
     <template v-else-if="activeTool === 'advanced'">
       <div class="section-title">人脸美颜</div>

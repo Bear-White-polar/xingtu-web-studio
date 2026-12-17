@@ -149,14 +149,6 @@ async function runAdvanced(type) {
   }
 }
 
-// async function onExport() {
-//   const blob = await exportCurrentBlob()
-//   if (!blob) return
-//   const a = document.createElement('a')
-//   a.href = URL.createObjectURL(blob)
-//   a.download = 'xingtu-export.jpg'
-//   a.click()
-// }
 async function onExport() {
   const canvas = document.querySelector('.preview-canvas')
   if (!canvas) {

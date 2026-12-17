@@ -17,7 +17,6 @@ const tools = [
   { key: 'adjust', label: '调色', icon: SlidersHorizontal },
   { key: 'crop', label: '裁剪', icon: Crop },
   { key: 'text', label: '文字', icon: Type },
-  { key: 'watermark', label: '水印', icon: Stamp },
   { key: 'advanced', label: '高级', icon: Sparkles },
 ]
 </script>

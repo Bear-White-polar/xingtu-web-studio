@@ -14,6 +14,9 @@ export function useEditorState() {
   const hasModified = ref(false)
   const hasExported = ref(false)
 
+  const beautyBaseBlob = ref(null)     // 美颜前基底 Blob
+  const beautyApplied = ref(false)     // 当前画布是否已经是美颜结果
+
   const filters = reactive({
     brightness: 0, contrast: 0, saturation: 0,
     exposure: 0, temperature: 0, tint: 0,
@@ -89,6 +92,8 @@ export function useEditorState() {
     hasModified.value = false
     hasExported.value = false
     beauty.smoothLevel = 3
+    beautyBaseBlob.value = null
+    beautyApplied.value = false
   }
 
   async function setImageFromBlob(blob) {
@@ -122,30 +127,58 @@ export function useEditorState() {
     hasExported.value = false
   }
 
-  function pushHistory(label) {
-    const snapshot = {
-      label,
-      filters: { ...filters },
-      curvePoints: JSON.parse(JSON.stringify(curvePoints.value)),
-      transform: { ...transform },
-      crop: { ...crop },
-      textItems: JSON.parse(JSON.stringify(textItems.value)),
-      watermark: { ...watermark },
-    }
-    history.value = history.value.slice(0, historyIndex.value + 1)
-    history.value.push(snapshot)
-    historyIndex.value = history.value.length - 1
-    markModified()
+function cloneImageData(imgData) {
+  if (!imgData) return null
+  return new ImageData(
+    new Uint8ClampedArray(imgData.data),
+    imgData.width,
+    imgData.height
+  )
+}
+
+function pushHistory(label, options = {}) {
+  const snapshot = {
+    label,
+    filters: { ...filters },
+    curvePoints: JSON.parse(JSON.stringify(curvePoints.value)),
+    transform: { ...transform },
+    crop: { ...crop },
+    textItems: JSON.parse(JSON.stringify(textItems.value)),
+    watermark: { ...watermark },
+    imageData: options.keepImage ? cloneImageData(originalImageData.value) : null,
+  }
+  history.value = history.value.slice(0, historyIndex.value + 1)
+  history.value.push(snapshot)
+  historyIndex.value = history.value.length - 1
+  markModified()
+}
+
+ function applyHistory(snapshot) {
+  Object.assign(filters, snapshot.filters)
+  curvePoints.value = JSON.parse(JSON.stringify(snapshot.curvePoints))
+  Object.assign(transform, snapshot.transform)
+  Object.assign(crop, snapshot.crop)
+  textItems.value = JSON.parse(JSON.stringify(snapshot.textItems))
+  Object.assign(watermark, snapshot.watermark)
+
+  if (snapshot.imageData) {
+    originalImageData.value = new ImageData(
+      new Uint8ClampedArray(snapshot.imageData.data),
+      snapshot.imageData.width,
+      snapshot.imageData.height
+    )
+    const off = document.createElement('canvas')
+    off.width = snapshot.imageData.width
+    off.height = snapshot.imageData.height
+    off.getContext('2d').putImageData(originalImageData.value, 0, 0)
+    originalBitmap.value = off
   }
 
-  function applyHistory(snapshot) {
-    Object.assign(filters, snapshot.filters)
-    curvePoints.value = JSON.parse(JSON.stringify(snapshot.curvePoints))
-    Object.assign(transform, snapshot.transform)
-    Object.assign(crop, snapshot.crop)
-    textItems.value = JSON.parse(JSON.stringify(snapshot.textItems))
-    Object.assign(watermark, snapshot.watermark)
-  }
+  // 历史回退后，美颜基底失效
+  beautyBaseBlob.value = null
+  beautyApplied.value = false
+  markModified()
+}
 
   function undo() {
     if (historyIndex.value > 0) {
@@ -169,6 +202,8 @@ export function useEditorState() {
     filters.lightness = 0; filters.hue = 0; filters.hslSat = 0; filters.hslLight = 0
     curvePoints.value = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
     transform.rotate = 0
+    beautyBaseBlob.value = null
+    beautyApplied.value = false
     pushHistory('reset-filters')
   }
 
@@ -178,6 +213,8 @@ export function useEditorState() {
     watermark.visible = false
     crop.enabled = false
     pushHistory('reset-all')
+    beautyBaseBlob.value = null
+    beautyApplied.value = false
   }
 
   async function exportCurrentBlob(type = 'image/jpeg', quality = 0.92) {
@@ -229,6 +266,8 @@ export function useEditorState() {
     crop.w = newImageData.width
     crop.h = newImageData.height
 
+    beautyBaseBlob.value = null
+    beautyApplied.value = false
     markModified()
   }
 
@@ -237,7 +276,7 @@ export function useEditorState() {
     textItems, watermark, beauty,
     originalImageData, originalBitmap, previewCanvas,
     hasModified, hasExported,
-    history, historyIndex,
+    history, historyIndex,beautyBaseBlob, beautyApplied,
     setCanvasRef, setImage, setImageFromBlob, applyCroppedData,
     addTextItem, removeTextItem,
     pushHistory, undo, redo, resetFilters, resetAll, exportCurrentBlob,

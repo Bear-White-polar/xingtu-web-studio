@@ -35,7 +35,6 @@ const props = defineProps({
   transform: Object,
   crop: Object,
   textItems: Array,
-  watermark: Object,
   activeTool: String,
 })
 const emit = defineEmits(['file-select', 'canvas-ready', 'push-history'])
@@ -249,8 +248,7 @@ watch(
     props.filters?.lightness, props.filters?.hue, props.filters?.hslSat, props.filters?.hslLight,
     props.curvePoints, props.transform?.rotate,
     props.crop?.x, props.crop?.y, props.crop?.w, props.crop?.h, props.crop?.enabled,
-    props.textItems, props.watermark?.text, props.watermark?.opacity,
-    props.watermark?.position, props.watermark?.visible,
+    props.textItems,
   ],
   () => nextTick(render),
   { deep: true }

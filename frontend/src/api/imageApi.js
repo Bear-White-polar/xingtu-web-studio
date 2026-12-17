@@ -57,11 +57,8 @@ export async function callSmooth(blob, level = 1) {
   return postImage('/smooth', fd)
 }
 
-export async function callWatermark(blob, payload) {
+export async function callWatermark(blob) {
   const fd = new FormData()
   fd.append('file', blob, 'input.jpg')
-  fd.append('text', String(payload.text ?? '星图 XingTu'))
-  fd.append('opacity', String(Math.round(payload.opacity ?? 100)))
-  fd.append('position', String(payload.position ?? 'bottom-right'))
   return postImage('/watermark', fd)
 }

@@ -30,7 +30,6 @@
         :transform="transform"
         :crop="crop"
         :text-items="textItems"
-        :watermark="watermark"
         :active-tool="activeTool"
         @file-select="setImage"
         @canvas-ready="setCanvasRef"
@@ -43,8 +42,10 @@
         :transform="transform"
         :crop="crop"
         :text-items="textItems"
-        :watermark="watermark"
         :beauty="beauty"
+        :advanced="advanced"
+        :active-advanced-type="activeAdvancedType"
+        :loading="loading"
         @reset-filters="resetFilters"
         @push-history="pushHistory"
         @apply-crop="applyCrop"
@@ -70,12 +71,12 @@ const topFileInput = ref(null)
 const canvasStageRef = ref(null)
 
 const {
-  activeTool, filters, curvePoints, transform, crop, textItems, watermark, beauty,
-  beautyBaseBlob, beautyApplied,
+  activeTool, filters, curvePoints, transform, crop, textItems, beauty,
+  advanced, activeAdvancedType, advancedBaseBlob,
   originalImageData, originalBitmap, hasModified, hasExported,
   setCanvasRef, setImage, setImageFromBlob, applyCroppedData,
   addTextItem, removeTextItem,
-  pushHistory, undo, redo, resetFilters, resetAll, exportCurrentBlob,
+  pushHistory, undo, redo, resetFilters, resetAll,
 } = useEditorState()
 
 function onImportClick() {
@@ -117,41 +118,55 @@ function toggleCrop() {
   crop.enabled = !crop.enabled
 }
 
+function getCurrentBlob(canvas) {
+  return new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+}
+
 async function runAdvanced(type) {
   const canvas = document.querySelector('.preview-canvas')
   if (!canvas) return
 
-  let blob
-  if (type === 'beauty' && beautyApplied.value && beautyBaseBlob.value) {
-    // 已经在美颜结果上，继续调档：用美颜前基底重算
-    blob = beautyBaseBlob.value
-  } else {
-    blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
-    if (type === 'beauty') beautyBaseBlob.value = blob
+  // 第二下点同一个高级按钮：取消，恢复基底
+  if (activeAdvancedType.value === type && advancedBaseBlob.value) {
+    await setImageFromBlob(advancedBaseBlob.value)
+    activeAdvancedType.value = null
+    advancedBaseBlob.value = null
+    pushHistory(`cancel-${type}`, { keepImage: true })
+    return
   }
-  if (!blob) return
+
+  // 拿基底：没有激活的高级功能时抓当前画布；已有则沿用基底，避免叠加
+  let baseBlob = advancedBaseBlob.value
+  if (!baseBlob) {
+    baseBlob = await getCurrentBlob(canvas)
+    if (!baseBlob) return
+    advancedBaseBlob.value = baseBlob
+  }
 
   loading.value = true
   try {
     let outBlob
     if (type === 'beauty') {
-      const result = await callBeauty(blob, beauty.smoothLevel)
+      const result = await callBeauty(baseBlob, beauty.smoothLevel)
       outBlob = result.blob
       if (!result.faceDetected) alert('未检测到人脸，已返回原图')
-      beautyApplied.value = true
-    } else if (type === 'watermark') {
-      outBlob = await callWatermark(blob, {
-        text: watermark.text,
-        opacity: watermark.opacity,
-        position: watermark.position,
-      })
+    } else if (type === 'dehaze') {
+      outBlob = await callDehaze(baseBlob, advanced.dehazeStrength)
+    } else if (type === 'sharpen') {
+      outBlob = await callSharpen(baseBlob, advanced.sharpenAmount)
+    } else if (type === 'smooth') {
+      outBlob = await callSmooth(baseBlob, advanced.smoothLevel)
+    } else if (type === 'equalize') {
+      outBlob = await callEqualize(baseBlob)
     } else {
-      alert('该接口后端尚未就绪')
       return
     }
 
+    // 高级结果统一自动加固定水印
+    outBlob = await callWatermark(outBlob)
+
     await setImageFromBlob(outBlob)
-    // 改像素操作保存图片快照，保证可撤销
+    activeAdvancedType.value = type
     pushHistory(type, { keepImage: true })
   } catch (e) {
     alert('处理失败：' + e.message)
@@ -166,16 +181,27 @@ async function onExport() {
     alert('没有可导出的图片')
     return
   }
-  canvas.toBlob(blob => {
-    if (!blob) {
-      alert('导出失败')
+  const blob = await getCurrentBlob(canvas)
+  if (!blob) {
+    alert('导出失败')
+    return
+  }
+
+  let finalBlob = blob
+  if (!activeAdvancedType.value) {
+    try {
+      finalBlob = await callWatermark(blob)
+    } catch (e) {
+      alert('加水印失败：' + e.message)
       return
     }
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = 'xingtu-export.jpg'
-    a.click()
-  }, 'image/jpeg', 0.92)
+  }
+
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(finalBlob)
+  a.download = 'xingtu-export.jpg'
+  a.click()
+  hasExported.value = true
 }
 
 function beforeUnloadHandler(e) {

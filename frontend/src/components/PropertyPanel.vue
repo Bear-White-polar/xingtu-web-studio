@@ -66,13 +66,42 @@
         <input type="range" min="1" max="5" step="1" v-model.number="beauty.smoothLevel" />
         <span class="value">{{ beauty.smoothLevel }}</span>
       </div>
-      <button class="adv-btn" @click="$emit('run-advanced', 'beauty')">应用美颜</button>
+      <button class="adv-btn" :disabled="loading" @click="$emit('run-advanced', 'beauty')">
+        {{ activeAdvancedType === 'beauty' ? '取消美颜' : '应用美颜' }}
+      </button>
 
-      <!-- B 同学接口就绪后再放开 -->
-      <button class="adv-btn" @click="$emit('run-advanced', 'equalize')">直方图均衡化</button>
-      <button class="adv-btn" @click="$emit('run-advanced', 'sharpen')">锐化</button>
-      <button class="adv-btn" @click="$emit('run-advanced', 'smooth')">平滑</button>
-      <button class="adv-btn" @click="$emit('run-advanced', 'dehaze')">去雾</button>
+      <div class="section-title">图像增强</div>
+
+      <div class="slider-row">
+        <label>去雾强度</label>
+        <input type="range" min="0" max="1" step="0.05" v-model.number="advanced.dehazeStrength" />
+        <span class="value">{{ advanced.dehazeStrength }}</span>
+      </div>
+      <button class="adv-btn" :disabled="loading" @click="$emit('run-advanced', 'dehaze')">
+        {{ activeAdvancedType === 'dehaze' ? '取消去雾' : '应用去雾' }}
+      </button>
+
+      <div class="slider-row">
+        <label>锐化强度</label>
+        <input type="range" min="0" max="5" step="0.1" v-model.number="advanced.sharpenAmount" />
+        <span class="value">{{ advanced.sharpenAmount }}</span>
+      </div>
+      <button class="adv-btn" :disabled="loading" @click="$emit('run-advanced', 'sharpen')">
+        {{ activeAdvancedType === 'sharpen' ? '取消锐化' : '应用锐化' }}
+      </button>
+
+      <div class="slider-row">
+        <label>平滑等级</label>
+        <input type="range" min="1" max="5" step="1" v-model.number="advanced.smoothLevel" />
+        <span class="value">{{ advanced.smoothLevel }}</span>
+      </div>
+      <button class="adv-btn" :disabled="loading" @click="$emit('run-advanced', 'smooth')">
+        {{ activeAdvancedType === 'smooth' ? '取消平滑' : '应用平滑' }}
+      </button>
+
+      <button class="adv-btn" :disabled="loading" @click="$emit('run-advanced', 'equalize')">
+        {{ activeAdvancedType === 'equalize' ? '取消均衡化' : '应用直方图均衡化' }}
+      </button>
     </template>
 
     <div v-else class="placeholder">当前面板：{{ titleMap[activeTool] || activeTool }}</div>
@@ -89,8 +118,10 @@ defineProps({
   transform: Object,
   crop: Object,
   textItems: Array,
-  watermark: Object,
   beauty: Object,
+  advanced: Object,
+  activeAdvancedType: String,
+  loading: Boolean,
 })
 defineEmits([
   'reset-filters', 'push-history', 'run-advanced', 'apply-crop',

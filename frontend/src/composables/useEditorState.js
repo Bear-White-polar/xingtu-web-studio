@@ -14,8 +14,13 @@ export function useEditorState() {
   const hasModified = ref(false)
   const hasExported = ref(false)
 
-  const beautyBaseBlob = ref(null)     // 美颜前基底 Blob
-  const beautyApplied = ref(false)     // 当前画布是否已经是美颜结果
+  // 美颜基底
+  const beautyBaseBlob = ref(null)
+  const beautyApplied = ref(false)
+
+  // 高级功能基底与当前激活类型
+  const advancedBaseBlob = ref(null)
+  const activeAdvancedType = ref(null)
 
   const filters = reactive({
     brightness: 0, contrast: 0, saturation: 0,
@@ -40,20 +45,34 @@ export function useEditorState() {
   const textItems = ref([])
   let textId = 1
 
-  // 美颜等级：1~5，对应后端 smooth_level
+  // 美颜等级：1~5
   const beauty = reactive({
     smoothLevel: 3,
   })
 
-  // 水印：opacity 改为 0~255，和后端接口保持一致
+  // 高级功能参数：对应 B 同学后端接口
+  const advanced = reactive({
+    dehazeStrength: 0.75, // 0~1
+    sharpenAmount: 1.0,   // 0~5
+    smoothLevel: 1,       // 1~5
+  })
+
+  // 水印状态（参数已固定在后端，前端只保留结构避免旧引用报错）
   const watermark = reactive({
-    text: '星图 XingTu',
+    text: 'Xingtu 醒图工坊',
     opacity: 100,
     position: 'bottom-right',
     visible: false,
   })
 
   function setCanvasRef(canvas) { previewCanvas.value = canvas }
+
+  function clearAdvancedBase() {
+    advancedBaseBlob.value = null
+    activeAdvancedType.value = null
+    beautyBaseBlob.value = null
+    beautyApplied.value = false
+  }
 
   async function setImage(file) {
     if (!file) return
@@ -92,8 +111,10 @@ export function useEditorState() {
     hasModified.value = false
     hasExported.value = false
     beauty.smoothLevel = 3
-    beautyBaseBlob.value = null
-    beautyApplied.value = false
+    advanced.dehazeStrength = 0.75
+    advanced.sharpenAmount = 1.0
+    advanced.smoothLevel = 1
+    clearAdvancedBase()
   }
 
   async function setImageFromBlob(blob) {
@@ -127,58 +148,61 @@ export function useEditorState() {
     hasExported.value = false
   }
 
-function cloneImageData(imgData) {
-  if (!imgData) return null
-  return new ImageData(
-    new Uint8ClampedArray(imgData.data),
-    imgData.width,
-    imgData.height
-  )
-}
-
-function pushHistory(label, options = {}) {
-  const snapshot = {
-    label,
-    filters: { ...filters },
-    curvePoints: JSON.parse(JSON.stringify(curvePoints.value)),
-    transform: { ...transform },
-    crop: { ...crop },
-    textItems: JSON.parse(JSON.stringify(textItems.value)),
-    watermark: { ...watermark },
-    imageData: options.keepImage ? cloneImageData(originalImageData.value) : null,
-  }
-  history.value = history.value.slice(0, historyIndex.value + 1)
-  history.value.push(snapshot)
-  historyIndex.value = history.value.length - 1
-  markModified()
-}
-
- function applyHistory(snapshot) {
-  Object.assign(filters, snapshot.filters)
-  curvePoints.value = JSON.parse(JSON.stringify(snapshot.curvePoints))
-  Object.assign(transform, snapshot.transform)
-  Object.assign(crop, snapshot.crop)
-  textItems.value = JSON.parse(JSON.stringify(snapshot.textItems))
-  Object.assign(watermark, snapshot.watermark)
-
-  if (snapshot.imageData) {
-    originalImageData.value = new ImageData(
-      new Uint8ClampedArray(snapshot.imageData.data),
-      snapshot.imageData.width,
-      snapshot.imageData.height
+  function cloneImageData(imgData) {
+    if (!imgData) return null
+    return new ImageData(
+      new Uint8ClampedArray(imgData.data),
+      imgData.width,
+      imgData.height
     )
-    const off = document.createElement('canvas')
-    off.width = snapshot.imageData.width
-    off.height = snapshot.imageData.height
-    off.getContext('2d').putImageData(originalImageData.value, 0, 0)
-    originalBitmap.value = off
   }
 
-  // 历史回退后，美颜基底失效
-  beautyBaseBlob.value = null
-  beautyApplied.value = false
-  markModified()
-}
+  function pushHistory(label, options = {}) {
+    const snapshot = {
+      label,
+      filters: { ...filters },
+      curvePoints: JSON.parse(JSON.stringify(curvePoints.value)),
+      transform: { ...transform },
+      crop: { ...crop },
+      textItems: JSON.parse(JSON.stringify(textItems.value)),
+      watermark: { ...watermark },
+      advancedType: activeAdvancedType.value,
+      imageData: options.keepImage ? cloneImageData(originalImageData.value) : null,
+    }
+    history.value = history.value.slice(0, historyIndex.value + 1)
+    history.value.push(snapshot)
+    historyIndex.value = history.value.length - 1
+    markModified()
+  }
+
+  function applyHistory(snapshot) {
+    Object.assign(filters, snapshot.filters)
+    curvePoints.value = JSON.parse(JSON.stringify(snapshot.curvePoints))
+    Object.assign(transform, snapshot.transform)
+    Object.assign(crop, snapshot.crop)
+    textItems.value = JSON.parse(JSON.stringify(snapshot.textItems))
+    Object.assign(watermark, snapshot.watermark)
+    activeAdvancedType.value = snapshot.advancedType ?? null
+
+    if (snapshot.imageData) {
+      originalImageData.value = new ImageData(
+        new Uint8ClampedArray(snapshot.imageData.data),
+        snapshot.imageData.width,
+        snapshot.imageData.height
+      )
+      const off = document.createElement('canvas')
+      off.width = snapshot.imageData.width
+      off.height = snapshot.imageData.height
+      off.getContext('2d').putImageData(originalImageData.value, 0, 0)
+      originalBitmap.value = off
+    }
+
+    // 历史回退后，高级基底失效
+    advancedBaseBlob.value = null
+    beautyBaseBlob.value = null
+    beautyApplied.value = false
+    markModified()
+  }
 
   function undo() {
     if (historyIndex.value > 0) {
@@ -202,8 +226,7 @@ function pushHistory(label, options = {}) {
     filters.lightness = 0; filters.hue = 0; filters.hslSat = 0; filters.hslLight = 0
     curvePoints.value = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
     transform.rotate = 0
-    beautyBaseBlob.value = null
-    beautyApplied.value = false
+    clearAdvancedBase()
     pushHistory('reset-filters')
   }
 
@@ -213,8 +236,7 @@ function pushHistory(label, options = {}) {
     watermark.visible = false
     crop.enabled = false
     pushHistory('reset-all')
-    beautyBaseBlob.value = null
-    beautyApplied.value = false
+    clearAdvancedBase()
   }
 
   async function exportCurrentBlob(type = 'image/jpeg', quality = 0.92) {
@@ -266,20 +288,20 @@ function pushHistory(label, options = {}) {
     crop.w = newImageData.width
     crop.h = newImageData.height
 
-    beautyBaseBlob.value = null
-    beautyApplied.value = false
+    clearAdvancedBase()
     markModified()
   }
 
   return {
     imageSrc, activeTool, filters, curvePoints, transform, crop,
-    textItems, watermark, beauty,
+    textItems, watermark, beauty, advanced,
+    activeAdvancedType, advancedBaseBlob,
     originalImageData, originalBitmap, previewCanvas,
     hasModified, hasExported,
-    history, historyIndex,beautyBaseBlob, beautyApplied,
+    history, historyIndex, beautyBaseBlob, beautyApplied,
     setCanvasRef, setImage, setImageFromBlob, applyCroppedData,
     addTextItem, removeTextItem,
     pushHistory, undo, redo, resetFilters, resetAll, exportCurrentBlob,
-    markModified,
+    markModified, clearAdvancedBase,
   }
 }

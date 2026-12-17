@@ -2,8 +2,11 @@
 
 接口列表：
 - POST /api/dehaze    暗通道先验去雾（Dark Channel Prior）
+- POST /api/equalize  直方图均衡化
+- POST /api/sharpen   锐化
+- POST /api/smooth    平滑
 
-接口共用 ``_read_and_decode`` / ``_encode_jpeg``，统一处理上传校验与
+四个接口共用 ``_read_and_decode`` / ``_encode_jpeg``，统一处理上传校验与
 JPEG 编解码；核心算法直接复用 OpenCV、NumPy 的成熟实现。
 
 算法参考：
@@ -167,4 +170,79 @@ async def dehaze(
 ):
     img = await _read_and_decode(file)
     result = await run_in_threadpool(dehaze_dark_channel, img, strength)
+    return _jpeg_response(result)
+
+
+def equalize_histogram(img_bgr: np.ndarray) -> np.ndarray:
+    """在 YCrCb 色彩空间的亮度通道上做全局直方图均衡化。
+
+    只均衡 Y 通道、保留 Cr/Cb 色度，避免三通道分别均衡造成的偏色。
+    """
+    ycrcb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2YCrCb)
+    ycrcb[:, :, 0] = cv2.equalizeHist(ycrcb[:, :, 0])
+    return cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
+
+
+def sharpen_unsharp_mask(img_bgr: np.ndarray, amount: float = 1.0) -> np.ndarray:
+    """非锐化掩模（Unsharp Mask）锐化。
+
+    公式：``I_sharp = I + amount * (I - GaussianBlur(I))``，高斯 sigma 取 1.2。
+    """
+    if amount <= 0.0:
+        return img_bgr.copy()
+    blurred = cv2.GaussianBlur(img_bgr, (0, 0), sigmaX=1.2)
+    return cv2.addWeighted(img_bgr, 1.0 + amount, blurred, -amount, 0)
+
+
+def smooth_bilateral(img_bgr: np.ndarray, level: int = 1) -> np.ndarray:
+    """保边平滑：双边滤波，level 1~5 映射到滤波直径与颜色/空间 sigma。
+
+    相比高斯模糊，双边滤波在平滑噪声的同时保留明显边缘。
+    """
+    level = int(np.clip(level, 1, 5))
+    d = 5 + 2 * level            # 邻域直径：7 ~ 15
+    sigma_color = 20 + 20 * level  # 40 ~ 120
+    sigma_space = 12 + 8 * level   # 20 ~ 52
+    return cv2.bilateralFilter(img_bgr, d, sigma_color, sigma_space)
+
+
+@router.post(
+    "/equalize",
+    summary="直方图均衡化",
+    response_class=Response,
+    responses=_JPEG_RESPONSES,
+)
+async def equalize(file: UploadFile = File(..., description="待处理的 JPEG/PNG 图片")):
+    img = await _read_and_decode(file)
+    result = await run_in_threadpool(equalize_histogram, img)
+    return _jpeg_response(result)
+
+
+@router.post(
+    "/sharpen",
+    summary="锐化（非锐化掩模）",
+    response_class=Response,
+    responses=_JPEG_RESPONSES,
+)
+async def sharpen(
+    file: UploadFile = File(..., description="待处理的 JPEG/PNG 图片"),
+    amount: float = Form(1.0, ge=0.0, le=5.0, description="锐化强度（0~5）"),
+):
+    img = await _read_and_decode(file)
+    result = await run_in_threadpool(sharpen_unsharp_mask, img, amount)
+    return _jpeg_response(result)
+
+
+@router.post(
+    "/smooth",
+    summary="平滑（双边滤波）",
+    response_class=Response,
+    responses=_JPEG_RESPONSES,
+)
+async def smooth(
+    file: UploadFile = File(..., description="待处理的 JPEG/PNG 图片"),
+    level: int = Form(1, ge=1, le=5, description="平滑程度（1~5）"),
+):
+    img = await _read_and_decode(file)
+    result = await run_in_threadpool(smooth_bilateral, img, level)
     return _jpeg_response(result)

@@ -61,10 +61,7 @@ export async function callWatermark(blob, payload) {
   const fd = new FormData()
   fd.append('file', blob, 'input.jpg')
   fd.append('text', String(payload.text ?? '星图 XingTu'))
-  const opacityVal = payload.opacity <= 1
-    ? Math.round(payload.opacity * 255)
-    : Math.round(payload.opacity)
-  fd.append('opacity', String(opacityVal))
+  fd.append('opacity', String(Math.round(payload.opacity ?? 100)))
   fd.append('position', String(payload.position ?? 'bottom-right'))
   return postImage('/watermark', fd)
 }

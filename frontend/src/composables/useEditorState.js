@@ -37,10 +37,15 @@ export function useEditorState() {
   const textItems = ref([])
   let textId = 1
 
-  // 水印：归一化位置用位置枚举，内部渲染时换算
+  // 美颜等级：1~5，对应后端 smooth_level
+  const beauty = reactive({
+    smoothLevel: 3,
+  })
+
+  // 水印：opacity 改为 0~255，和后端接口保持一致
   const watermark = reactive({
     text: '星图 XingTu',
-    opacity: 0.35,
+    opacity: 100,
     position: 'bottom-right',
     visible: false,
   })
@@ -83,6 +88,7 @@ export function useEditorState() {
     crop.enabled = false
     hasModified.value = false
     hasExported.value = false
+    beauty.smoothLevel = 3
   }
 
   async function setImageFromBlob(blob) {
@@ -228,7 +234,7 @@ export function useEditorState() {
 
   return {
     imageSrc, activeTool, filters, curvePoints, transform, crop,
-    textItems, watermark,
+    textItems, watermark, beauty,
     originalImageData, originalBitmap, previewCanvas,
     hasModified, hasExported,
     history, historyIndex,

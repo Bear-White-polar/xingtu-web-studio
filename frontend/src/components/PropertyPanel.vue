@@ -61,25 +61,41 @@
     <!-- 水印 -->
     <template v-else-if="activeTool === 'watermark'">
       <input class="text-input" v-model="watermark.text" placeholder="水印文字" />
-      <div class="slider-row"><label>透明度</label><input type="range" min="0.1" max="1" step="0.05" v-model.number="watermark.opacity" /></div>
+
+      <div class="slider-row">
+        <label>透明度</label>
+        <input type="range" min="0" max="255" step="5" v-model.number="watermark.opacity" />
+        <span class="value">{{ watermark.opacity }}</span>
+      </div>
+
       <select v-model="watermark.position" class="text-input">
         <option value="bottom-right">右下角</option>
         <option value="bottom-left">左下角</option>
         <option value="top-right">右上角</option>
         <option value="top-left">左上角</option>
+        <option value="center">居中</option>
       </select>
-      <button class="btn-reset" @click="watermark.visible = !watermark.visible">
-        {{ watermark.visible ? '隐藏水印' : '显示水印' }}
+
+      <button class="btn-reset" @click="$emit('run-advanced', 'watermark')">
+        应用水印
       </button>
     </template>
 
     <!-- 高级 -->
     <template v-else-if="activeTool === 'advanced'">
+      <div class="section-title">人脸美颜</div>
+      <div class="slider-row">
+        <label>磨皮等级</label>
+        <input type="range" min="1" max="5" step="1" v-model.number="beauty.smoothLevel" />
+        <span class="value">{{ beauty.smoothLevel }}</span>
+      </div>
+      <button class="adv-btn" @click="$emit('run-advanced', 'beauty')">应用美颜</button>
+
+      <!-- B 同学接口就绪后再放开 -->
       <button class="adv-btn" @click="$emit('run-advanced', 'equalize')">直方图均衡化</button>
       <button class="adv-btn" @click="$emit('run-advanced', 'sharpen')">锐化</button>
       <button class="adv-btn" @click="$emit('run-advanced', 'smooth')">平滑</button>
       <button class="adv-btn" @click="$emit('run-advanced', 'dehaze')">去雾</button>
-      <button class="adv-btn" @click="$emit('run-advanced', 'beauty')">人脸美颜</button>
     </template>
 
     <div v-else class="placeholder">当前面板：{{ titleMap[activeTool] || activeTool }}</div>
@@ -97,6 +113,7 @@ defineProps({
   crop: Object,
   textItems: Array,
   watermark: Object,
+  beauty: Object,
 })
 defineEmits([
   'reset-filters', 'push-history', 'run-advanced', 'apply-crop',

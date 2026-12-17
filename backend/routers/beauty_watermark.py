@@ -9,6 +9,13 @@ from fastapi.responses import Response
 router = APIRouter()
 mp_face_mesh = mp.solutions.face_mesh
 
+# 固定水印参数配置（按需修改此处常量即可）
+WATERMARK_TEXT = "Xingtu 醒图工坊"
+WATERMARK_FONT_SIZE = 32
+WATERMARK_OPACITY = 100
+WATERMARK_POSITION = "bottom-right"
+WATERMARK_MARGIN = 24
+
 # MediaPipe FaceMesh 五官关键点索引（用于在美颜掩码中抠除五官，保留清晰度与原色）
 LEFT_EYE_IDX = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246]
 RIGHT_EYE_IDX = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398]
@@ -135,20 +142,10 @@ async def beauty_face(
 @router.post("/watermark", summary="添加可见半透明水印")
 async def add_watermark(
     file: UploadFile = File(..., description="待处理的 JPEG/PNG 图片"),
-    text: str = Form("醒图工坊", description="水印文字"),
-    opacity: int = Form(100, ge=0, le=255, description="透明度（0~255）"),
-    position: str = Form(
-        "bottom-right",
-        description="水印位置：bottom-right / bottom-left / top-right / top-left / center",
-    ),
+    text: str = Form(WATERMARK_TEXT, description="水印文字（当前为固定模式）"),
+    opacity: int = Form(WATERMARK_OPACITY, ge=0, le=255, description="透明度（当前为固定模式）"),
+    position: str = Form(WATERMARK_POSITION, description="水印位置（当前固定为右下角 bottom-right）"),
 ):
-    valid_positions = {"bottom-right", "bottom-left", "top-right", "top-left", "center"}
-    if position not in valid_positions:
-        raise HTTPException(
-            status_code=400,
-            detail=f"无效的 position 参数，必须为 {', '.join(sorted(valid_positions))} 之一",
-        )
-
     raw_bytes = await file.read()
     try:
         base_img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
@@ -158,29 +155,20 @@ async def add_watermark(
     overlay = Image.new("RGBA", base_img.size, (255, 255, 255, 0))
     draw = ImageDraw.Draw(overlay)
 
-    font_size = max(18, int(base_img.width * 0.032))
-    font = load_font(font_size)
-
-    bbox = draw.textbbox((0, 0), text, font=font)
+    # 使用固定字号、固定文字、固定透明度与固定右下角位置
+    font = load_font(WATERMARK_FONT_SIZE)
+    bbox = draw.textbbox((0, 0), WATERMARK_TEXT, font=font)
     text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    margin = max(20, int(base_img.width * 0.025))
 
-    pos_map = {
-        "top-left": (margin, margin),
-        "top-right": (base_img.width - text_w - margin, margin),
-        "bottom-left": (margin, base_img.height - text_h - margin),
-        "bottom-right": (base_img.width - text_w - margin, base_img.height - text_h - margin),
-        "center": ((base_img.width - text_w) // 2 - bbox[0], (base_img.height - text_h) // 2 - bbox[1]),
-    }
-    x, y = pos_map[position]
+    x = base_img.width - text_w - WATERMARK_MARGIN - bbox[0]
+    y = base_img.height - text_h - WATERMARK_MARGIN - bbox[1]
 
-    shadow_alpha = int(opacity * 0.45)
-    draw.text((x + 2, y + 2), text, font=font, fill=(0, 0, 0, shadow_alpha))
-    draw.text((x, y), text, font=font, fill=(255, 255, 255, opacity))
+    shadow_alpha = int(WATERMARK_OPACITY * 0.45)
+    draw.text((x + 2, y + 2), WATERMARK_TEXT, font=font, fill=(0, 0, 0, shadow_alpha))
+    draw.text((x, y), WATERMARK_TEXT, font=font, fill=(255, 255, 255, WATERMARK_OPACITY))
 
     combined = Image.alpha_composite(base_img, overlay).convert("RGB")
     out_buf = io.BytesIO()
     combined.save(out_buf, format="JPEG", quality=95)
 
     return Response(content=out_buf.getvalue(), media_type="image/jpeg")
-

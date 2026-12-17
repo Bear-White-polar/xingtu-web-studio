@@ -223,20 +223,6 @@ function render() {
     ctx.restore()
   }
 
-  // 5. 水印
-  if (props.watermark?.visible && props.watermark.text) {
-    ctx.save()
-    ctx.globalAlpha = props.watermark.opacity
-    ctx.font = `18px "Microsoft YaHei"`
-    ctx.fillStyle = '#4A3F2A'
-    const m = ctx.measureText(props.watermark.text)
-    let wx = canvas.width - m.width - 16
-    let wy = canvas.height - 16
-    if (props.watermark.position.includes('left')) wx = 16
-    if (props.watermark.position.includes('top')) wy = 28
-    ctx.fillText(props.watermark.text, wx, wy)
-    ctx.restore()
-  }
 }
 
 watch(

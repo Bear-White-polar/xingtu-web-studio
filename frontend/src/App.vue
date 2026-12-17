@@ -44,6 +44,7 @@
         :crop="crop"
         :text-items="textItems"
         :watermark="watermark"
+        :beauty="beauty"
         @reset-filters="resetFilters"
         @push-history="pushHistory"
         @apply-crop="applyCrop"
@@ -63,14 +64,14 @@ import ToolSidebar from './components/ToolSidebar.vue'
 import CanvasStage from './components/CanvasStage.vue'
 import PropertyPanel from './components/PropertyPanel.vue'
 import { useEditorState } from './composables/useEditorState'
-import { callDehaze, callBeauty, callEqualize, callSharpen, callSmooth } from './api/imageApi'
-
+import { callDehaze, callBeauty, callEqualize, callSharpen, callSmooth, callWatermark } from './api/imageApi'
 const loading = ref(false)
 const topFileInput = ref(null)
 const canvasStageRef = ref(null)
 
 const {
-  activeTool, filters, curvePoints, transform, crop, textItems, watermark,
+  activeTool, filters, curvePoints, transform, crop, textItems, watermark, beauty,
+  beautyBaseBlob, beautyApplied,
   originalImageData, originalBitmap, hasModified, hasExported,
   setCanvasRef, setImage, setImageFromBlob, applyCroppedData,
   addTextItem, removeTextItem,
@@ -99,7 +100,7 @@ function applyCrop() {
   const data = canvasStageRef.value?.getCroppedImageData()
   if (!data) return
   applyCroppedData(data)
-  pushHistory('apply-crop')
+  pushHistory('apply-crop', { keepImage: true })
 }
 
 function toggleCrop() {
@@ -117,18 +118,41 @@ function toggleCrop() {
 }
 
 async function runAdvanced(type) {
-  const blob = await exportCurrentBlob()
+  const canvas = document.querySelector('.preview-canvas')
+  if (!canvas) return
+
+  let blob
+  if (type === 'beauty' && beautyApplied.value && beautyBaseBlob.value) {
+    // 已经在美颜结果上，继续调档：用美颜前基底重算
+    blob = beautyBaseBlob.value
+  } else {
+    blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+    if (type === 'beauty') beautyBaseBlob.value = blob
+  }
   if (!blob) return
+
   loading.value = true
   try {
     let outBlob
-    if (type === 'dehaze') outBlob = await callDehaze(blob)
-    else if (type === 'beauty') outBlob = await callBeauty(blob)
-    else if (type === 'equalize') outBlob = await callEqualize(blob)
-    else if (type === 'sharpen') outBlob = await callSharpen(blob)
-    else if (type === 'smooth') outBlob = await callSmooth(blob)
+    if (type === 'beauty') {
+      const result = await callBeauty(blob, beauty.smoothLevel)
+      outBlob = result.blob
+      if (!result.faceDetected) alert('未检测到人脸，已返回原图')
+      beautyApplied.value = true
+    } else if (type === 'watermark') {
+      outBlob = await callWatermark(blob, {
+        text: watermark.text,
+        opacity: watermark.opacity,
+        position: watermark.position,
+      })
+    } else {
+      alert('该接口后端尚未就绪')
+      return
+    }
+
     await setImageFromBlob(outBlob)
-    pushHistory(type)
+    // 改像素操作保存图片快照，保证可撤销
+    pushHistory(type, { keepImage: true })
   } catch (e) {
     alert('处理失败：' + e.message)
   } finally {
@@ -136,14 +160,6 @@ async function runAdvanced(type) {
   }
 }
 
-// async function onExport() {
-//   const blob = await exportCurrentBlob()
-//   if (!blob) return
-//   const a = document.createElement('a')
-//   a.href = URL.createObjectURL(blob)
-//   a.download = 'xingtu-export.jpg'
-//   a.click()
-// }
 async function onExport() {
   const canvas = document.querySelector('.preview-canvas')
   if (!canvas) {

@@ -117,16 +117,22 @@ function toggleCrop() {
 }
 
 async function runAdvanced(type) {
-  const blob = await exportCurrentBlob()
+  const canvas = document.querySelector('.preview-canvas')
+  if (!canvas) return
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
   if (!blob) return
+
   loading.value = true
   try {
     let outBlob
-    if (type === 'dehaze') outBlob = await callDehaze(blob)
-    else if (type === 'beauty') outBlob = await callBeauty(blob)
-    else if (type === 'equalize') outBlob = await callEqualize(blob)
-    else if (type === 'sharpen') outBlob = await callSharpen(blob)
-    else if (type === 'smooth') outBlob = await callSmooth(blob)
+    if (type === 'beauty') {
+      const result = await callBeauty(blob, 3)
+      outBlob = result.blob
+      if (!result.faceDetected) alert('未检测到人脸，已返回原图')
+    } else {
+      alert('该接口后端尚未就绪')
+      return
+    }
     await setImageFromBlob(outBlob)
     pushHistory(type)
   } catch (e) {

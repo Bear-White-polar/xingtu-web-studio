@@ -1,7 +1,6 @@
-fastapi>=0.110.0
-uvicorn[standard]>=0.29.0
-python-multipart>=0.0.9
-opencv-python==4.10.0.84
-numpy==1.26.4
-mediapipe==0.10.21
-pillow>=10.3.0
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.32,<1.0
+python-multipart>=0.0.12,<1.0
+opencv-python>=4.10,<6.0
+numpy>=2.0,<3.0
+pillow>=11,<14.0

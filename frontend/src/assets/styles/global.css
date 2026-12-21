@@ -9,6 +9,7 @@ html, body, #app {
   font-family: var(--font-sans);
   background: var(--bg-main);
   color: var(--text-main);
+  -webkit-font-smoothing: antialiased;
 }
 
 button {
@@ -16,8 +17,26 @@ button {
   cursor: pointer;
   border: none;
   background: none;
+  color: inherit;
 }
 
 input, textarea {
   font-family: inherit;
+}
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid rgba(205,145,23,.72);
+  outline-offset: 2px;
+}
+
+::selection {
+  color: #3d2b07;
+  background: #ffe49a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
 }

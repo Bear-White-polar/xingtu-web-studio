@@ -1,13 +1,17 @@
 # Python
 venv/
+.venv/
 __pycache__/
 *.pyc
 *.pyo
 .env
+.pytest_cache/
 
 # 前端 Node
 node_modules/
 dist/
+test-results/
+playwright-report/
 
 # 系统与编辑器缓存
 .DS_Store

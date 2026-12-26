@@ -167,7 +167,8 @@ def render_footer(base_rgb: Image.Image, options: WatermarkOptions) -> Image.Ima
     base_rgb = base_rgb.convert("RGB")
     overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    opacity = options.opacity / 100.0
+    # 主文字与下方日期、拍摄信息共用同一字色和同一透明度，避免小字仍是深色实字。
+    text_alpha = int(round(255 * options.opacity / 100.0))
     brand = _one_line(options.brand_text, 48) or DEFAULT_BRAND
     lines = _metadata_lines(options)
 
@@ -190,7 +191,7 @@ def render_footer(base_rgb: Image.Image, options: WatermarkOptions) -> Image.Ima
         base_rgb,
         (text_x, main_top, text_x + int(draw.textlength(brand, font=main_font)) + 1, main_top + main_h + 1),
     )
-    draw.text((text_x, main_y), brand, font=main_font, fill=(*main_ink, int(round(255 * opacity))))
+    draw.text((text_x, main_y), brand, font=main_font, fill=(*main_ink, text_alpha))
 
     if lines:
         y = main_top + main_h + meta_gap
@@ -199,9 +200,7 @@ def render_footer(base_rgb: Image.Image, options: WatermarkOptions) -> Image.Ima
             box = draw.textbbox((0, 0), fitted, font=font)
             line_h = box[3] - box[1]
             draw_y = y + max(0, (meta_line_h - line_h) // 2) - box[1]
-            line_width = int(draw.textlength(fitted, font=font)) + 1
-            ink = _readable_ink(base_rgb, (text_x, y, text_x + line_width, y + meta_line_h))
-            draw.text((text_x, draw_y), fitted, font=font, fill=(*ink, int(round(255 * opacity))))
+            draw.text((text_x, draw_y), fitted, font=font, fill=(*main_ink, text_alpha))
             y += meta_line_h
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
